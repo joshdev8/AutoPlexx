@@ -340,7 +340,7 @@ services:
   # Rule-based Plex library maintenance (auto-remove watched / aged items).
   maintainerr:
     container_name: maintainerr
-    image: ghcr.io/jorenn92/maintainerr:latest
+    image: ghcr.io/maintainerr/maintainerr:latest
     networks:
       - media_network
     ports:
