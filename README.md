@@ -82,6 +82,19 @@ docker compose down                              # stop everything (named volume
 docker compose config                            # validate YAML + env interpolation without starting anything
 ```
 
+> **Upgrading from Maintainerr 2.x:** Maintainerr now ships as `ghcr.io/maintainerr/maintainerr`
+> (the old `ghcr.io/jorenn92/maintainerr` image stopped at 2.19.0). Watchtower won't move you
+> across that rename. Pulling this repo and running `docker compose pull` is what upgrades you to 3.x. On
+> its first start, 3.0 migrates the database one way, and 2.x can't read it afterwards. Back
+> up the data directory before that first start:
+>
+> ```bash
+> docker compose stop maintainerr
+> # USERDIR lives in .env, not your shell: export it or substitute the path
+> cp -a "${USERDIR}/maintainerr/data" "${USERDIR}/maintainerr/data.2x-backup"
+> docker compose pull maintainerr && docker compose up -d maintainerr
+> ```
+
 ## Architecture
 
 ```mermaid
