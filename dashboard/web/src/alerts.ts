@@ -8,7 +8,17 @@
  * the Command Center panel both render this one list, so they can't disagree.
  */
 
-import type { ArrHealthItem, Drive, HealthReport, Integration, ServiceStatus } from './types';
+import {
+  isMissing,
+  type ArrHealthItem,
+  type Attention,
+  type Drive,
+  type HealthReport,
+  type Integration,
+  type Metrics,
+  type Result,
+  type ServiceStatus,
+} from './types';
 
 export type AlertKind = 'unreachable' | 'critical' | 'attn' | 'down' | 'warning' | 'blocked';
 
@@ -45,7 +55,7 @@ export function deriveAlerts(
   // These don't come from Docker, so they hold even when it can't be reached.
   const alerts: Alert[] = [
     ...drives.flatMap(driveAlert),
-    ...arr.map((item) => arrAlert(item, health?.services ?? [])),
+    ...arr.map((item) => arrAlert(item, health)),
   ];
 
   // Without the socket proxy every service reports `absent`, which would
@@ -111,14 +121,20 @@ function driveAlert(drive: Drive): Alert[] {
   ];
 }
 
-function arrAlert(item: ArrHealthItem, services: ServiceStatus[]): Alert {
-  const service = services.find((candidate) => candidate.id === item.source);
+function arrAlert(item: ArrHealthItem, health: HealthReport | null): Alert {
+  const service = health?.services.find((candidate) => candidate.id === item.source);
+  // The last known message outlives the service, whose UI then has nothing to open.
+  const running =
+    service !== undefined &&
+    service.state !== 'down' &&
+    service.state !== 'attn' &&
+    !isMissing(service, health?.statesKnown);
   return {
     id: `arr:${item.id}`,
     kind: item.level === 'error' ? 'critical' : 'warning',
     title: `${service?.name ?? item.source} reports ${item.level === 'error' ? 'an error' : 'a warning'}`,
     detail: item.message,
-    ...(service?.port != null ? { port: service.port } : {}),
+    ...(running && service.port != null ? { port: service.port } : {}),
   };
 }
 
@@ -132,4 +148,55 @@ function serviceAlert(service: ServiceStatus, kind: AlertKind, summary: string):
     detail: service.status ?? service.blurb,
     ...(service.port != null ? { port: service.port } : {}),
   };
+}
+
+interface Source<T> {
+  data: T | null;
+  error: string | null;
+  loading: boolean;
+}
+
+interface Sources {
+  health: Source<HealthReport>;
+  metrics: Source<Result<Metrics>>;
+  attention: Source<Result<Attention>>;
+}
+
+export interface UncheckedSource {
+  id: string;
+  text: string;
+}
+
+/** True until every source has answered, or failed to, at least once. */
+export function isChecking({ health, metrics, attention }: Sources): boolean {
+  return [health, metrics, attention].some((source) => source.loading && !source.data);
+}
+
+/**
+ * What couldn't be checked just now. An empty alert list only means "all clear"
+ * when this is empty too, so everything that renders one must render the other.
+ */
+export function findUnchecked({ health, metrics, attention }: Sources): UncheckedSource[] {
+  const found: UncheckedSource[] = [];
+  const add = (id: string, what: string, reason: string, hint?: string) =>
+    found.push({ id, text: `Couldn't check ${what}: ${reason}.${hint ? ` ${hint}` : ''}` });
+
+  if (health.error) add('containers', 'containers', health.error);
+
+  if (metrics.error) add('drives', 'drives', metrics.error);
+  else if (metrics.data && !metrics.data.available) {
+    add('drives', 'drives', metrics.data.reason, metrics.data.hint);
+  } else if (metrics.data?.available && metrics.data.drivesStale) {
+    add('drives', 'drives', 'node-exporter is not reporting any', 'Check that its container is running.');
+  }
+
+  if (attention.error) add('apps', 'Sonarr or Radarr', attention.error);
+  else if (attention.data && !attention.data.available) {
+    add('apps', 'Sonarr or Radarr', attention.data.reason, attention.data.hint);
+  } else if (attention.data?.available) {
+    for (const { source, reason, hint } of attention.data.unchecked) {
+      add(source, source === 'sonarr' ? 'Sonarr' : 'Radarr', reason, hint);
+    }
+  }
+  return found;
 }

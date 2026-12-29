@@ -1,7 +1,7 @@
 import { config } from '../config.js';
 import { memoize } from '../cache.js';
 import { getJson, safely, upstreamHint, type Result } from '../http.js';
-import { toDrives, totals, type DriveLevel, type FsSample } from './drives.js';
+import { createDriveReader, totals, type DriveLevel, type FsSample } from './drives.js';
 
 /**
  * Resource gauges, from node-exporter via Prometheus.
@@ -38,7 +38,11 @@ export interface Drive {
 interface Metrics {
   gauges: Gauge[];
   drives: Drive[];
+  /** True when node-exporter reported nothing, so `drives` is the last known list. */
+  drivesStale: boolean;
 }
+
+const readDrives = createDriveReader();
 
 async function run(expr: string): Promise<PromResponse> {
   const url = `${config.upstream.prometheus}/api/v1/query?query=${encodeURIComponent(expr)}`;
@@ -54,6 +58,7 @@ async function filesystems(): Promise<FsSample[]> {
     return [
       {
         metric: metric['__name__'] === 'node_filesystem_size_bytes' ? ('size' as const) : ('avail' as const),
+        instance: metric['instance'] ?? '',
         device: metric['device'] ?? '',
         mountpoint: metric['mountpoint'] ?? '',
         fstype: metric['fstype'] ?? '',
@@ -106,7 +111,7 @@ async function load(): Promise<Metrics> {
   ]);
 
   const memUsed = memTotal !== null && memAvail !== null ? memTotal - memAvail : null;
-  const drives = toDrives(samples);
+  const { drives, stale } = readDrives(samples);
   const storage = drives.length > 0 ? totals(drives) : null;
 
   const gauges: Gauge[] = [
@@ -143,6 +148,7 @@ async function load(): Promise<Metrics> {
 
   return {
     gauges,
+    drivesStale: stale,
     drives: drives.map(({ mount, used, free, size, fraction, level }) => ({
       mount,
       used: formatBytes(used),

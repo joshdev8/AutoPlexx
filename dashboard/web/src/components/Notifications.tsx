@@ -1,15 +1,8 @@
 import { useState } from 'react';
-import { Bell, CheckCircle } from '@phosphor-icons/react';
+import { Bell } from '@phosphor-icons/react';
 
-import { AlertRow } from './AlertRow';
+import { AttentionList, type AttentionProps } from './AttentionList';
 import { useDismissable } from '../hooks/useDismissable';
-import type { Alert } from '../alerts';
-
-interface Props {
-  alerts: Alert[];
-  /** Jumps to the Setup view, where a blocked integration is explained in full. */
-  onOpenSetup: () => void;
-}
 
 /**
  * The header's alert bell.
@@ -20,12 +13,19 @@ interface Props {
  * panel is where "things that happened" belongs; this is only "things that need
  * you".
  */
-export function Notifications({ alerts, onOpenSetup }: Props) {
+export function Notifications(attention: AttentionProps) {
   const [open, setOpen] = useState(false);
   const ref = useDismissable<HTMLDivElement>(open, () => setOpen(false));
 
-  const count = alerts.length;
-  const label = count === 0 ? 'Alerts: nothing needs attention' : `Alerts: ${count} need attention`;
+  const count = attention.alerts.length;
+  const label =
+    count > 0
+      ? `Alerts: ${count} need attention`
+      : attention.unchecked.length > 0
+        ? 'Alerts: some checks failed'
+        : attention.checking
+          ? 'Alerts: checking'
+          : 'Alerts: nothing needs attention';
 
   return (
     <div ref={ref} style={{ position: 'relative' }}>
@@ -40,9 +40,9 @@ export function Notifications({ alerts, onOpenSetup }: Props) {
         style={{ position: 'relative' }}
       >
         <Bell size={17} weight="regular" />
-        {count > 0 && (
+        {(count > 0 || attention.unchecked.length > 0) && (
           <span className="ap-badge" aria-hidden="true">
-            {count > 9 ? '9+' : count}
+            {count > 9 ? '9+' : count || '!'}
           </span>
         )}
       </button>
@@ -66,33 +66,15 @@ export function Notifications({ alerts, onOpenSetup }: Props) {
             Needs attention
           </div>
 
-          {count === 0 ? (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 'var(--space-3)',
-                padding: 'var(--space-4) var(--space-3)',
-                fontSize: 13,
+          <div style={{ maxHeight: 340, overflowY: 'auto' }}>
+            <AttentionList
+              {...attention}
+              onOpenSetup={() => {
+                setOpen(false);
+                attention.onOpenSetup();
               }}
-            >
-              <CheckCircle size={18} color="var(--ap-green)" weight="regular" />
-              <span className="text-muted">No problems found.</span>
-            </div>
-          ) : (
-            <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: 340, overflowY: 'auto' }}>
-              {alerts.map((alert) => (
-                <AlertRow
-                  key={alert.id}
-                  alert={alert}
-                  onOpenSetup={() => {
-                    setOpen(false);
-                    onOpenSetup();
-                  }}
-                />
-              ))}
-            </ul>
-          )}
+            />
+          </div>
         </div>
       )}
     </div>

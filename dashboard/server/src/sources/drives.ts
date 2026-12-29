@@ -8,6 +8,8 @@
 
 export interface FsSample {
   metric: 'size' | 'avail';
+  /** The node-exporter it came from. */
+  instance: string;
   device: string;
   mountpoint: string;
   fstype: string;
@@ -17,6 +19,7 @@ export interface FsSample {
 export type DriveLevel = 'ok' | 'warning' | 'critical';
 
 export interface DriveUsage {
+  /** Mountpoint, prefixed with the host when there is more than one. */
   mount: string;
   size: number;
   used: number;
@@ -29,9 +32,21 @@ export interface DriveUsage {
 const WARNING_AT = 0.8;
 const CRITICAL_AT = 0.9;
 
-const PSEUDO = new Set(['tmpfs', 'overlay', 'squashfs', 'ramfs', 'devtmpfs']);
+/** Not storage, or read-only media that always reads as 100% full. */
+const IGNORED = new Set([
+  'tmpfs',
+  'overlay',
+  'squashfs',
+  'ramfs',
+  'devtmpfs',
+  'udf',
+  'iso9660',
+  'erofs',
+  'cramfs',
+]);
 /** Union filesystems: a second view of drives mounted elsewhere on the host. */
 const POOLS = new Set(['fuse.mergerfs', 'fuse.unionfs', 'fuse.shfs']);
+const NETWORK = new Set(['nfs', 'nfs4', 'cifs', 'smb3']);
 
 function levelOf(fraction: number): DriveLevel {
   if (fraction >= CRITICAL_AT) return 'critical';
@@ -39,43 +54,101 @@ function levelOf(fraction: number): DriveLevel {
   return 'ok';
 }
 
-export function toDrives(samples: FsSample[]): DriveUsage[] {
+interface Mount {
+  sample: FsSample;
+  size: number;
+  avail: number;
+}
+
+/** Pairs each mountpoint's size with its free space, dropping what isn't a drive. */
+function toMounts(samples: FsSample[]): Mount[] {
   const mounts = new Map<string, { sample: FsSample; size?: number; avail?: number }>();
   for (const sample of samples) {
-    if (PSEUDO.has(sample.fstype) || /^\/boot(\/|$)/.test(sample.mountpoint)) continue;
-    const mount = mounts.get(sample.mountpoint) ?? { sample };
+    if (IGNORED.has(sample.fstype) || /^\/boot(\/|$)/.test(sample.mountpoint)) continue;
+    const key = `${sample.instance} ${sample.mountpoint}`;
+    const mount = mounts.get(key) ?? { sample };
     mount[sample.metric] = sample.value;
-    mounts.set(sample.mountpoint, mount);
+    mounts.set(key, mount);
   }
+  return [...mounts.values()].flatMap(({ sample, size, avail }) =>
+    size && avail !== undefined ? [{ sample, size, avail }] : [],
+  );
+}
 
-  // Shortest path wins, so a disk is named by its mount rather than a bind of it.
-  const byDevice = new Map<string, { pool: boolean; drive: DriveUsage }>();
-  const shortestFirst = [...mounts.values()].sort(
+/** What makes two mounts the same physical storage. */
+function identity({ sample, size, avail }: Mount): string {
+  const { instance, device, fstype } = sample;
+  // Datasets have their own device names but share the pool's free space.
+  if (fstype === 'zfs') return `${instance} zfs ${device.split('/')[0]}`;
+  // Separate mergerfs pools can share a device name, and separate exports of one
+  // remote disk have different ones; matching capacity is what tells them apart.
+  if (POOLS.has(fstype)) return `${instance} ${device} ${size} ${avail}`;
+  if (NETWORK.has(fstype)) {
+    const server = device.startsWith('//') ? device.split('/')[2] : device.split(':')[0];
+    return `${instance} ${server} ${size} ${avail}`;
+  }
+  return `${instance} ${device}`;
+}
+
+export function toDrives(samples: FsSample[]): DriveUsage[] {
+  // Shortest path first, so a disk is named by its mount rather than a bind of it.
+  const mounts = toMounts(samples).sort(
     (a, b) => a.sample.mountpoint.length - b.sample.mountpoint.length,
   );
-  for (const { sample, size, avail } of shortestFirst) {
-    if (!size || avail === undefined) continue;
-    const pool = POOLS.has(sample.fstype);
-    // Two pools can share the device name "mergerfs", so key those by mount.
-    const key = pool ? sample.mountpoint : sample.device;
-    if (byDevice.has(key)) continue;
+  const manyHosts = new Set(mounts.map(({ sample }) => sample.instance)).size > 1;
 
-    const used = size - avail;
-    const fraction = used / size;
-    byDevice.set(key, {
-      pool,
-      drive: { mount: sample.mountpoint, size, used, free: avail, fraction, level: levelOf(fraction) },
-    });
+  const found = new Map<string, { sample: FsSample; used: number; free: number }>();
+  for (const mount of mounts) {
+    const key = identity(mount);
+    const existing = found.get(key);
+    const used = mount.size - mount.avail;
+    if (!existing) found.set(key, { sample: mount.sample, used, free: mount.avail });
+    else if (mount.sample.fstype === 'zfs') existing.used += used;
   }
 
-  // A pool is only redundant when its members are visible too. With nothing but
-  // the system disk alongside it, it is the only view of the media storage.
-  const entries = [...byDevice.values()];
-  const membersVisible = entries.some(({ pool, drive }) => !pool && drive.mount !== '/');
+  const entries = [...found.values()];
+  // A pool is redundant only when the other drives can account for its size.
+  // Any weaker test hides a pool whose members node-exporter can't see. The
+  // slack covers members that report slightly different totals.
+  const isRedundant = ({ sample, used, free }: (typeof entries)[number]) => {
+    if (!POOLS.has(sample.fstype)) return false;
+    const others = entries
+      .filter((e) => e.sample.instance === sample.instance && !POOLS.has(e.sample.fstype))
+      .reduce((sum, e) => sum + e.used + e.free, 0);
+    return others >= (used + free) * 0.95;
+  };
+
   return entries
-    .filter(({ pool }) => !pool || !membersVisible)
-    .map(({ drive }) => drive)
+    .filter((entry) => !isRedundant(entry))
+    .map(({ sample, used, free }) => {
+      const size = used + free;
+      const fraction = used / size;
+      const host = sample.instance.replace(/:\d+$/, '');
+      return {
+        mount: manyHosts ? `${host}:${sample.mountpoint}` : sample.mountpoint,
+        size,
+        used,
+        free,
+        fraction,
+        level: levelOf(fraction),
+      };
+    })
     .sort((a, b) => b.fraction - a.fraction);
+}
+
+/**
+ * Remembers the last drives seen. If node-exporter stops, Prometheus still
+ * answers, just with nothing in it; passing that on would clear a "drive is
+ * full" alert while the drive is still full.
+ */
+export function createDriveReader(): (samples: FsSample[]) => { drives: DriveUsage[]; stale: boolean } {
+  let lastKnown: DriveUsage[] = [];
+  return (samples) => {
+    const drives = toDrives(samples);
+    if (drives.length === 0) return { drives: lastKnown, stale: true };
+    lastKnown = drives;
+    return { drives, stale: false };
+  };
 }
 
 export function totals(drives: DriveUsage[]): { size: number; used: number } {

@@ -153,6 +153,8 @@ export interface Drive {
 export interface Metrics {
   gauges: Gauge[];
   drives: Drive[];
+  /** True when `drives` is the last known list because nothing newer was reported. */
+  drivesStale: boolean;
 }
 
 export interface ArrHealthItem {
