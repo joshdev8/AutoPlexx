@@ -83,7 +83,7 @@ The mounted config directory is `plex-meta-manager/config/`. Its structure is re
 
 - `config.yml` — top-level Kometa config (Plex/TMDb/Tautulli/Trakt/OMDb/MDBList credentials via `${PMM_*}` env vars; library mappings for `Movies` and `TV Shows`)
 
-`config.yml` loads both the named files *and* `folder: config/Movies/` / `config/TV Shows/`, so any new `.yml` dropped in those folders is auto-picked-up. Note the literal space in the `TV Shows` path — quote it in shell commands.
+`config.yml` loads both the files in its `file:` entries *and* `folder: config/Movies/` / `config/TV Shows/`, so any new `.yml` dropped in those folders is auto-picked-up. Note the literal space in the `TV Shows` path — quote it in shell commands.
 
 ## Env var contract
 
