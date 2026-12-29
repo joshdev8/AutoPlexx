@@ -83,6 +83,18 @@ export async function queue(arr: ArrId): Promise<QueueRecord[]> {
   return records;
 }
 
+export interface ArrHealthRecord {
+  /** The check that raised it, e.g. `IndexerStatusCheck`. */
+  source?: string;
+  type?: string;
+  message?: string;
+}
+
+/** The service's own health checks, as shown on its System → Status page. */
+export async function health(arr: ArrId): Promise<ArrHealthRecord[]> {
+  return arrRequest<ArrHealthRecord[]>(arr, 'health');
+}
+
 export interface HistoryRecord {
   eventType?: string;
   date?: string;

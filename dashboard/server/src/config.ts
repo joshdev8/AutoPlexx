@@ -90,6 +90,7 @@ export const config = {
     requests: num(process.env.REQUESTS_TTL_MS, 30_000),
     calendar: num(process.env.CALENDAR_TTL_MS, 60_000),
     activity: num(process.env.ACTIVITY_TTL_MS, 30_000),
+    attention: num(process.env.ATTENTION_TTL_MS, 30_000),
   },
 
   /** Upstream request timeout. Beyond this a widget degrades rather than hangs. */

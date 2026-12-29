@@ -1,15 +1,16 @@
 /**
  * Derives the "what needs attention" list from data the app already polls.
  *
- * This is computed in the browser rather than served from the API because both
- * inputs are already on screen — /api/health drives the sidebar and the health
- * tile, /api/integrations drives Setup. A dedicated endpoint would poll the
- * same two sources again to produce something the client can assemble for free.
+ * This is computed in the browser rather than served from the API because the
+ * inputs are already polled — /api/health drives the sidebar and the health
+ * tile, /api/integrations drives Setup, /api/metrics the drive bars, and
+ * /api/attention carries Sonarr's and Radarr's own health messages. The bell and
+ * the Command Center panel both render this one list, so they can't disagree.
  */
 
-import type { HealthReport, Integration, ServiceStatus } from './types';
+import type { ArrHealthItem, Drive, HealthReport, Integration, ServiceStatus } from './types';
 
-export type AlertKind = 'unreachable' | 'attn' | 'down' | 'blocked';
+export type AlertKind = 'unreachable' | 'critical' | 'attn' | 'down' | 'warning' | 'blocked';
 
 export interface Alert {
   id: string;
@@ -22,27 +23,35 @@ export interface Alert {
 }
 
 /**
- * Rendering order. A stack that can't be inspected at all outranks a single
- * unhealthy container, which outranks a stopped one (often deliberate), which
- * outranks an integration that only degrades one panel.
+ * Rendering order. A stack that can't be inspected at all outranks a nearly full
+ * drive or an app error, which outrank an unhealthy container, then a stopped
+ * one (often deliberate), then warnings, then an integration that only degrades
+ * one panel.
  */
 const ORDER: Record<AlertKind, number> = {
   unreachable: 0,
-  attn: 1,
-  down: 2,
-  blocked: 3,
+  critical: 1,
+  attn: 2,
+  down: 3,
+  warning: 4,
+  blocked: 5,
 };
 
 export function deriveAlerts(
   health: HealthReport | null,
   integrations: Integration[],
+  { drives = [], arr = [] }: { drives?: Drive[]; arr?: ArrHealthItem[] } = {},
 ): Alert[] {
-  const alerts: Alert[] = [];
+  // These don't come from Docker, so they hold even when it can't be reached.
+  const alerts: Alert[] = [
+    ...drives.flatMap(driveAlert),
+    ...arr.map((item) => arrAlert(item, health?.services ?? [])),
+  ];
 
   // Without the socket proxy every service reports `absent`, which would
   // otherwise produce no alerts at all — the quietest possible rendering of the
-  // loudest possible problem. Report the cause and stop: the per-service states
-  // behind it aren't trustworthy.
+  // loudest possible problem. Report the cause and skip the per-service states
+  // behind it, which aren't trustworthy.
   if (health && !health.reachable) {
     return [
       {
@@ -52,6 +61,7 @@ export function deriveAlerts(
         detail:
           'The dashboard cannot reach docker-socket-proxy, so service status may be stale. Check that the autoplexx-socket-proxy container is running.',
       },
+      ...alerts.sort(byOrder),
     ];
   }
 
@@ -82,7 +92,34 @@ export function deriveAlerts(
     });
   }
 
-  return alerts.sort((a, b) => ORDER[a.kind] - ORDER[b.kind]);
+  return alerts.sort(byOrder);
+}
+
+function byOrder(a: Alert, b: Alert): number {
+  return ORDER[a.kind] - ORDER[b.kind];
+}
+
+function driveAlert(drive: Drive): Alert[] {
+  if (drive.level === 'ok') return [];
+  return [
+    {
+      id: `drive:${drive.mount}`,
+      kind: drive.level,
+      title: `${drive.mount} is ${Math.round(drive.fraction * 100)}% full`,
+      detail: `${drive.free} free of ${drive.size}`,
+    },
+  ];
+}
+
+function arrAlert(item: ArrHealthItem, services: ServiceStatus[]): Alert {
+  const service = services.find((candidate) => candidate.id === item.source);
+  return {
+    id: `arr:${item.id}`,
+    kind: item.level === 'error' ? 'critical' : 'warning',
+    title: `${service?.name ?? item.source} reports ${item.level === 'error' ? 'an error' : 'a warning'}`,
+    detail: item.message,
+    ...(service?.port != null ? { port: service.port } : {}),
+  };
 }
 
 function serviceAlert(service: ServiceStatus, kind: AlertKind, summary: string): Alert {
