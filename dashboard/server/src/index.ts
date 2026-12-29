@@ -14,6 +14,7 @@ import { getDownloads, getVpn } from './sources/transmission.js';
 import { getRequests } from './sources/seerr.js';
 import { getUpcoming } from './sources/upcoming.js';
 import { getActivity } from './sources/activity.js';
+import { getAttention } from './sources/attention.js';
 import { getCredentials } from './discovery.js';
 import { SERVICES, VISIBLE_GROUPS, withResolvedPorts } from './services.js';
 
@@ -55,6 +56,7 @@ app.get('/api/downloads', async () => getDownloads());
 app.get('/api/requests', async () => getRequests());
 app.get('/api/upcoming', async () => getUpcoming());
 app.get('/api/activity', async () => getActivity());
+app.get('/api/attention', async () => getAttention());
 app.get('/api/vpn', async () => getVpn());
 
 /**

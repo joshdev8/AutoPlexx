@@ -8,10 +8,11 @@ import { CommandCenter } from '../views/CommandCenter';
 import { Setup } from '../views/Setup';
 import { StackHealth } from '../components/StackHealth';
 import { Gauges } from '../components/Gauges';
+import { useLastAvailable } from '../components/Panel';
 import { usePolled } from '../hooks/usePolled';
 import { useTheme } from '../hooks/useTheme';
 import { deriveAlerts } from '../alerts';
-import type { Gauge, HealthReport, Integration, Result, ServiceGroup, VpnStatus } from '../types';
+import type { Attention, HealthReport, Integration, Metrics, Result, ServiceGroup, VpnStatus } from '../types';
 
 interface ServicesResponse {
   groups: readonly { id: ServiceGroup; label: string }[];
@@ -32,7 +33,8 @@ export function App() {
   // container state is refreshed.
   const catalog = usePolled<ServicesResponse>('/api/services', 60 * 60 * 1000);
   const health = usePolled<HealthReport>('/api/health', HEALTH_POLL_MS);
-  const metrics = usePolled<Result<{ gauges: Gauge[] }>>('/api/metrics', 15_000);
+  const metrics = usePolled<Result<Metrics>>('/api/metrics', 15_000);
+  const attention = usePolled<Result<Attention>>('/api/attention', 60_000);
   const vpn = usePolled<Result<VpnStatus>>('/api/vpn', 30_000);
   // Polled here rather than inside Setup because the alert bell needs the same
   // data — one poll feeds both, whichever view is on screen.
@@ -52,9 +54,15 @@ export function App() {
   // catalog fallback carries no state at all, so it's unaffected either way.
   const stateKnown = health.data?.statesKnown === true;
 
+  // One failed metrics poll must not clear a "drive is full" alert, so fall back
+  // to the last reading rather than to no drives at all.
+  const lastMetrics = useLastAvailable(metrics.data);
+  const drives = metrics.data?.available ? metrics.data.drives : lastMetrics?.drives;
+  const arrHealth = attention.data?.available ? attention.data.items : undefined;
+
   const alerts = useMemo(
-    () => deriveAlerts(health.data, integrations.data?.integrations ?? []),
-    [health.data, integrations.data],
+    () => deriveAlerts(health.data, integrations.data?.integrations ?? [], { drives, arr: arrHealth }),
+    [health.data, integrations.data, drives, arrHealth],
   );
 
   const subtitle = useMemo(() => {
@@ -69,7 +77,7 @@ export function App() {
     // Guard total === 0 so an empty stack isn't announced as nominal.
     if (health.data.total === 0) return `${today} · no services found`;
     const nominal = health.data.up === health.data.total;
-    return `${today} · ${nominal ? 'all systems nominal' : `${health.data.attention.length} need attention`}`;
+    return `${today} · ${nominal ? 'all services running' : `${health.data.attention.length} need attention`}`;
   }, [health.data]);
 
   return (
@@ -175,7 +183,14 @@ export function App() {
             </div>
           )}
 
-          {view === 'command' && <CommandCenter />}
+          {view === 'command' && (
+            <CommandCenter
+              alerts={alerts}
+              attention={attention}
+              metrics={metrics}
+              onOpenSetup={() => setView('setup')}
+            />
+          )}
           {view === 'launcher' &&
             (catalog.loading ? (
               <span className="text-muted" style={{ fontSize: 13 }}>

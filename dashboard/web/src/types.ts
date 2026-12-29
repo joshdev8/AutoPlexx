@@ -139,6 +139,36 @@ export interface Gauge {
   fraction: number | null;
 }
 
+/** Server-side thresholds: `warning` from 80% used, `critical` from 90%. */
+export interface Drive {
+  mount: string;
+  used: string;
+  free: string;
+  size: string;
+  fraction: number;
+  level: 'ok' | 'warning' | 'critical';
+}
+
+/** `/api/metrics`: the gauges and the drives behind the storage one. */
+export interface Metrics {
+  gauges: Gauge[];
+  drives: Drive[];
+}
+
+export interface ArrHealthItem {
+  id: string;
+  source: 'sonarr' | 'radarr';
+  level: 'warning' | 'error';
+  message: string;
+}
+
+/** `/api/attention`: what Sonarr and Radarr report about themselves. */
+export interface Attention {
+  items: ArrHealthItem[];
+  /** Services that couldn't be asked. Their silence is not a clean bill of health. */
+  unchecked: { source: string; reason: string; hint: string }[];
+}
+
 export type StreamMode = 'Direct Play' | 'Direct Stream' | 'Transcode';
 
 export interface Stream {

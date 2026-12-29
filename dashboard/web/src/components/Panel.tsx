@@ -109,7 +109,7 @@ export function PanelStale({ result }: { result: { reason: string; hint?: string
 }
 
 /** Remembers the most recent payload that was actually available. */
-function useLastAvailable<T extends object>(data: Result<T> | null): T | null {
+export function useLastAvailable<T extends object>(data: Result<T> | null): T | null {
   const lastAvailable = useRef<T | null>(null);
   useEffect(() => {
     if (data?.available) lastAvailable.current = data;

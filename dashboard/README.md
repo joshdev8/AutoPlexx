@@ -64,6 +64,7 @@ Every variable has a working default — the app must start and be useful agains
 | `DOCKER_PROXY_URL` | `http://docker-socket-proxy:2375` | Socket proxy base URL |
 | `GRAFANA_PORT` | `3000` | Follows the stack's `GRAFANA_PORT` so the Launcher link is right |
 | `HEALTH_TTL_MS` | `5000` | Container-state cache TTL |
+| `ATTENTION_TTL_MS` | `30000` | Sonarr/Radarr health-message cache TTL |
 | `DISCOVERY_TTL_MS` | `60000` | How often config files are re-read for keys |
 | `UPSTREAM_TIMEOUT_MS` | `6000` | Per-request upstream timeout |
 | `LOG_LEVEL` | `info` | Fastify log level |
@@ -90,9 +91,9 @@ Three controls, all reading data the app already polls:
 
 - **Search** (`components/CommandSearch.tsx`) filters the service catalog and opens the one you pick. Focus it with `/` or `Ctrl`/`Cmd`+`K`. Only services with a published port are offered as results, since opening one is the only thing a result does — services without a web UI are named in a footer line instead of appearing as rows that do nothing on Enter.
 - **Request** deep-links to Seerr rather than posting a request. The dashboard is read-only and ships no auth, so a request endpoint here would let anyone who can reach the page add to the library under Seerr's credentials with no record of who did it. Seerr already has accounts and approval rules.
-- **Alerts** (`components/Notifications.tsx`) is derived in the browser by `alerts.ts` from `/api/health` plus `/api/integrations` — both already on screen, so a dedicated endpoint would re-poll the same sources to produce something the client can assemble for free.
+- **Alerts** (`components/Notifications.tsx`) is derived in the browser by `alerts.ts` from `/api/health`, `/api/integrations`, the drives in `/api/metrics` (warning from 80% used, critical from 90%) and Sonarr's and Radarr's own health messages from `/api/attention`. The Command Center's "Needs attention" panel renders the same list, so the two can't disagree.
 
-Two states deliberately don't raise an alert: `absent` services (a user who trimmed services out of their compose file shouldn't get permanent alerts for things they chose not to run) and `waiting` integrations (the normal state on a clean install — alerting would mean a first boot opens with a full inbox that clears itself). When the socket proxy is unreachable, every service reads `absent`, so that case short-circuits to a single alert naming the proxy rather than reporting nothing at all.
+Two states deliberately don't raise an alert: `absent` services (a user who trimmed services out of their compose file shouldn't get permanent alerts for things they chose not to run) and `waiting` integrations (the normal state on a clean install — alerting would mean a first boot opens with a full inbox that clears itself). When the socket proxy is unreachable, every service reads `absent`, so the per-service alerts are replaced by a single one naming the proxy. Drive and Sonarr/Radarr alerts don't depend on Docker and stay.
 
 ## Conventions
 

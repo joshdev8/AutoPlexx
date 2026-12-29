@@ -1,22 +1,15 @@
 import { useState } from 'react';
-import { ArrowUpRight, Bell, CheckCircle, PlugsConnected, Warning, WarningOctagon } from '@phosphor-icons/react';
+import { Bell, CheckCircle } from '@phosphor-icons/react';
 
+import { AlertRow } from './AlertRow';
 import { useDismissable } from '../hooks/useDismissable';
-import { serviceUrl } from '../types';
-import type { Alert, AlertKind } from '../alerts';
+import type { Alert } from '../alerts';
 
 interface Props {
   alerts: Alert[];
   /** Jumps to the Setup view, where a blocked integration is explained in full. */
   onOpenSetup: () => void;
 }
-
-const KIND = {
-  unreachable: { Icon: WarningOctagon, hue: 'var(--ap-red)' },
-  attn: { Icon: Warning, hue: 'var(--ap-amber)' },
-  down: { Icon: WarningOctagon, hue: 'var(--ap-red)' },
-  blocked: { Icon: PlugsConnected, hue: 'var(--ap-amber)' },
-} as const satisfies Record<AlertKind, { Icon: typeof Warning; hue: string }>;
 
 /**
  * The header's alert bell.
@@ -84,7 +77,7 @@ export function Notifications({ alerts, onOpenSetup }: Props) {
               }}
             >
               <CheckCircle size={18} color="var(--ap-green)" weight="regular" />
-              <span className="text-muted">Every service is running and connected.</span>
+              <span className="text-muted">No problems found.</span>
             </div>
           ) : (
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: 340, overflowY: 'auto' }}>
@@ -103,54 +96,5 @@ export function Notifications({ alerts, onOpenSetup }: Props) {
         </div>
       )}
     </div>
-  );
-}
-
-function AlertRow({ alert, onOpenSetup }: { alert: Alert; onOpenSetup: () => void }) {
-  const { Icon, hue } = KIND[alert.kind];
-
-  return (
-    <li
-      style={{
-        display: 'flex',
-        gap: 'var(--space-3)',
-        padding: 'var(--space-3)',
-        borderBottom: '1px solid var(--color-divider)',
-      }}
-    >
-      <Icon size={16} color={hue} weight="regular" style={{ flex: 'none', marginTop: 2 }} />
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 13 }}>{alert.title}</div>
-        <div className="text-muted" style={{ fontSize: 11, marginTop: 2, lineHeight: 1.5 }}>
-          {alert.detail}
-        </div>
-        <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-2)' }}>
-          {/*
-            A stopped container's UI won't answer, so "Open" is only offered for
-            problems where the service is still up — a blocked integration is
-            exactly that case.
-          */}
-          {alert.kind === 'blocked' && (
-            <>
-              <button type="button" className="btn btn-ghost" style={{ fontSize: 12 }} onClick={onOpenSetup}>
-                Setup
-              </button>
-              {alert.port != null && (
-                <a
-                  className="btn btn-ghost"
-                  href={serviceUrl(alert.port)}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ fontSize: 12 }}
-                >
-                  Open
-                  <ArrowUpRight size={12} weight="regular" />
-                </a>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-    </li>
   );
 }
