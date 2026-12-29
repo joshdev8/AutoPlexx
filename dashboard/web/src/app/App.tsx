@@ -11,7 +11,7 @@ import { Gauges } from '../components/Gauges';
 import { useLastAvailable } from '../components/Panel';
 import { usePolled } from '../hooks/usePolled';
 import { useTheme } from '../hooks/useTheme';
-import { deriveAlerts } from '../alerts';
+import { deriveAlerts, findUnchecked, isChecking } from '../alerts';
 import type { Attention, HealthReport, Integration, Metrics, Result, ServiceGroup, VpnStatus } from '../types';
 
 interface ServicesResponse {
@@ -65,6 +65,15 @@ export function App() {
     [health.data, integrations.data, drives, arrHealth],
   );
 
+  // One object for both the bell and the panel, so they can't disagree.
+  const sources = { health, metrics, attention };
+  const attentionProps = {
+    alerts,
+    unchecked: findUnchecked(sources),
+    checking: isChecking(sources),
+    onOpenSetup: () => setView('setup'),
+  };
+
   const subtitle = useMemo(() => {
     const today = new Date().toLocaleDateString(undefined, {
       weekday: 'long',
@@ -108,8 +117,7 @@ export function App() {
           services={services}
           groups={groups}
           stateKnown={stateKnown}
-          alerts={alerts}
-          onOpenSetup={() => setView('setup')}
+          attention={attentionProps}
         />
 
         <div style={{ padding: 'var(--space-8)', flex: 1 }} className="ap-view">
@@ -185,10 +193,8 @@ export function App() {
 
           {view === 'command' && (
             <CommandCenter
-              alerts={alerts}
-              attention={attention}
+              attention={attentionProps}
               metrics={metrics}
-              onOpenSetup={() => setView('setup')}
             />
           )}
           {view === 'launcher' &&

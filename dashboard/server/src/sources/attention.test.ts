@@ -65,3 +65,14 @@ test('a service with no API key yet is skipped rather than reported as a failure
   assert.deepEqual(items.map((i) => i.source), ['radarr']);
   assert.deepEqual(unchecked, []);
 });
+
+test('a service whose key becomes unreadable keeps its messages and is reported as unchecked', async () => {
+  let live = true;
+  const load = createAttention(async (arr) => (arr === 'radarr' ? (live ? [indexer] : null) : []));
+  await load();
+  live = false;
+  const { items, unchecked } = await load();
+  assert.deepEqual(items.map((i) => i.source), ['radarr']);
+  assert.deepEqual(unchecked.map((u) => u.source), ['radarr']);
+  assert.match(unchecked[0]?.hint ?? '', /RADARR_API_KEY/);
+});

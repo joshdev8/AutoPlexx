@@ -3,7 +3,7 @@ import { ArrowUpRight, Moon, Plus, Sun } from '@phosphor-icons/react';
 import { CommandSearch } from '../components/CommandSearch';
 import { Notifications } from '../components/Notifications';
 import { isMissing, launchUrl, type ServiceGroup, type ServiceStatus } from '../types';
-import type { Alert } from '../alerts';
+import type { AttentionProps } from '../components/AttentionList';
 import type { Theme } from '../hooks/useTheme';
 
 interface Props {
@@ -15,8 +15,7 @@ interface Props {
   groups: readonly { id: ServiceGroup; label: string }[];
   /** Whether container state is trustworthy — see `launchUrl`. */
   stateKnown: boolean;
-  alerts: Alert[];
-  onOpenSetup: () => void;
+  attention: AttentionProps;
 }
 
 export function Header({
@@ -27,8 +26,7 @@ export function Header({
   services,
   groups,
   stateKnown,
-  alerts,
-  onOpenSetup,
+  attention,
 }: Props) {
   return (
     <header
@@ -68,7 +66,7 @@ export function Header({
 
       <CommandSearch services={services} groups={groups} stateKnown={stateKnown} />
       <RequestButton services={services} stateKnown={stateKnown} />
-      <Notifications alerts={alerts} onOpenSetup={onOpenSetup} />
+      <Notifications {...attention} />
 
       <button
         type="button"

@@ -61,7 +61,19 @@ export function createAttention(fetchHealth: Fetcher): () => Promise<Attention> 
     const lists = await Promise.all(
       (['sonarr', 'radarr'] as const).map(async (arr) => {
         try {
-          const items = toItems(arr, (await fetchHealth(arr)) ?? []);
+          const records = await fetchHealth(arr);
+          if (records === null) {
+            // Never set up is not a fault, but a key that stops being readable is.
+            const previous = lastKnown.get(arr);
+            if (!previous) return [];
+            unchecked.push({
+              source: arr,
+              reason: 'API key could no longer be read',
+              hint: `This usually clears on its own. If it doesn't, set ${arr.toUpperCase()}_API_KEY in .env.`,
+            });
+            return previous;
+          }
+          const items = toItems(arr, records);
           lastKnown.set(arr, items);
           return items;
         } catch (error) {

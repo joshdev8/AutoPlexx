@@ -12,17 +12,15 @@ import {
   type Icon,
 } from '@phosphor-icons/react';
 
-import { AlertRow } from '../components/AlertRow';
-import { Panel, PanelBody } from '../components/Panel';
+import { AttentionList, type AttentionProps } from '../components/AttentionList';
+import { Panel, PanelBody, PanelStale } from '../components/Panel';
 import { Poster } from '../components/Poster';
 import { usePolled, type Polled } from '../hooks/usePolled';
-import type { Alert } from '../alerts';
 import {
   MODE_HUE,
   REQUEST_HUE,
   UPCOMING_HUE,
   type ActivityItem,
-  type Attention,
   type Download,
   type Drive,
   type Metrics,
@@ -58,13 +56,11 @@ function Bar({ percent, hue, height = 5 }: { percent: number; hue: string; heigh
 
 interface Props {
   /** The same list the header's bell shows. */
-  alerts: Alert[];
-  attention: Polled<Result<Attention>>;
+  attention: AttentionProps;
   metrics: Polled<Result<Metrics>>;
-  onOpenSetup: () => void;
 }
 
-export function CommandCenter({ alerts, attention, metrics, onOpenSetup }: Props) {
+export function CommandCenter({ attention, metrics }: Props) {
   const streams = usePolled<Result<{ streams: Stream[]; count: number; bandwidth: string; transcodes: number }>>(
     '/api/streams',
     10_000,
@@ -139,9 +135,13 @@ export function CommandCenter({ alerts, attention, metrics, onOpenSetup }: Props
         title="Needs attention"
         span={6}
         icon={<Warning size={18} color="var(--color-accent)" />}
-        aside={alerts.length > 0 ? <span className="tag tag-outline">{alerts.length}</span> : null}
+        aside={
+          attention.alerts.length > 0 ? (
+            <span className="tag tag-outline">{attention.alerts.length}</span>
+          ) : null
+        }
       >
-        <AttentionList alerts={alerts} attention={attention} onOpenSetup={onOpenSetup} />
+        <AttentionList {...attention} />
       </Panel>
 
       <Panel title="Drives" span={6} icon={<HardDrives size={18} color="var(--color-accent)" />}>
@@ -153,6 +153,9 @@ export function CommandCenter({ alerts, attention, metrics, onOpenSetup }: Props
               </span>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                {value.drivesStale && (
+                  <PanelStale result={{ reason: 'node-exporter stopped reporting drives' }} />
+                )}
                 {value.drives.map((drive) => (
                   <DriveRow key={drive.mount} drive={drive} />
                 ))}
@@ -236,40 +239,6 @@ export function CommandCenter({ alerts, attention, metrics, onOpenSetup }: Props
   );
 }
 
-function AttentionList({ alerts, attention, onOpenSetup }: Omit<Props, 'metrics'>) {
-  // Say what couldn't be checked, so an empty list is never mistaken for a
-  // clean bill of health.
-  const unchecked = attention.data?.available
-    ? attention.data.unchecked.map(({ source, reason, hint }) => ({
-        key: source,
-        text: `Couldn't check ${source === 'sonarr' ? 'Sonarr' : 'Radarr'}: ${reason}. ${hint}`,
-      }))
-    : attention.loading
-      ? []
-      : [{ key: 'all', text: "Couldn't check Sonarr or Radarr for errors." }];
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-      {alerts.length > 0 ? (
-        <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-          {alerts.map((alert) => (
-            <AlertRow key={alert.id} alert={alert} onOpenSetup={onOpenSetup} />
-          ))}
-        </ul>
-      ) : (
-        <span className="text-muted" style={{ fontSize: 13 }}>
-          {attention.loading ? 'Checking…' : 'No problems found.'}
-        </span>
-      )}
-      {unchecked.map(({ key, text }) => (
-        <span key={key} className="text-muted" style={{ fontSize: 12 }}>
-          {text}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 const DRIVE_HUE: Record<Drive['level'], string> = {
   ok: 'var(--ap-green)',
   warning: 'var(--ap-amber)',
@@ -285,7 +254,7 @@ function DriveRow({ drive }: { drive: Drive }) {
           display: 'flex',
           justifyContent: 'space-between',
           gap: 'var(--space-3)',
-          marginBottom: 6,
+          marginBottom: 'var(--space-2)',
           fontSize: 13,
         }}
       >
@@ -293,7 +262,7 @@ function DriveRow({ drive }: { drive: Drive }) {
         <span style={{ flex: 'none' }}>{percent}%</span>
       </div>
       <Bar percent={percent} hue={DRIVE_HUE[drive.level]} height={7} />
-      <div className="text-muted" style={{ marginTop: 5, fontSize: 11 }}>
+      <div className="text-muted" style={{ marginTop: 'var(--space-2)', fontSize: 11 }}>
         {drive.free} free of {drive.size}
       </div>
     </div>
