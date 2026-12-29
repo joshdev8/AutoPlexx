@@ -10,15 +10,6 @@ The one exception is `dashboard/` — a real application (React + Vite frontend,
 
 ## Common commands
 
-```bash
-docker compose config                       # validate compose + env interpolation
-docker compose up -d                        # start all services
-docker compose up -d <service>              # (re)start a single service after editing it
-docker compose logs -f <service>            # tail one service's logs
-docker compose pull && docker compose up -d # update images (Watchtower also does this automatically)
-docker compose down                         # stop everything (volumes preserved)
-```
-
 After changing `docker-compose.yml`, always run `docker compose config` to catch interpolation errors before bringing services up. Note that `docker compose config` fails on `.env.example`'s blank placeholders for the `${VAR:?...}` vars — fill them with throwaway values first, as `.github/workflows/compose-validate.yml` does.
 
 For `dashboard/`, run from that directory:
@@ -31,28 +22,17 @@ npm ci && npm run typecheck && npm run lint && npm test && npm run build
 
 `dashboard/` is an npm workspace root with two workspaces: `server/` (Fastify BFF) and `web/` (React SPA). It is published to `ghcr.io/joshdev8/autoplexx-dashboard` by `.github/workflows/dashboard-release.yml`; `docker-compose.yml` declares both `image:` and `build:` so users pull and contributors build. **Never remove the `image:` line in favour of `build:` alone** — that would force every person who clones this public repo to run a Node build on first `docker compose up`, which the design explicitly rules out.
 
-Things that aren't obvious:
+Rules for changing the app's own code are in `dashboard/CLAUDE.md`. What matters from the compose side:
 
 - **`server/src/services.ts` is the single source of truth** for the service list. Its `container` field must match `container_name` in `docker-compose.yml` exactly, or health lookups silently report the service as `absent`. Adding a service to compose means adding it here too.
 - **Container status comes from `docker-socket-proxy`, never a direct socket mount.** `:ro` on a socket does not make the Docker API read-only — it only affects the file node — so mounting it into the dashboard would be a second root-equivalent exposure alongside Portainer's. The proxy runs with `CONTAINERS=1` and everything else off. If asked to "simplify" by mounting the socket directly, push back.
-- **API keys are auto-discovered, not configured.** The dashboard reads each service's own config file through the read-only `/discover/*` mounts. Resolution order is env var → discovered file → unconfigured. Discovery re-runs at runtime because on a clean install those files don't exist until each service's first boot — so a panel must recover on its own without a dashboard restart.
-  - The formats differ per service and **Bazarr is not an \*arr**: `config.xml` for Sonarr/Radarr/Prowlarr, `config.ini` for Tautulli, `settings.json` for Seerr, and `config/config.yaml` — nested one level *inside* the config dir — for Bazarr, which is Python and never writes a `config.xml` at all. Grouping it with the \*arrs left that integration permanently `waiting` while telling users to start a Bazarr that was already running.
-  - Bazarr stores an `apikey` under a dozen sections, including `radarr:` and `sonarr:` for the services it talks to. Its own key is `auth.apikey` specifically — a document-wide search for the first `apikey` will eventually hand back another service's credential.
-- **Nothing may throw on missing configuration.** An unset key or a dead upstream degrades that one panel. One failed integration must never blank the page, and a failed refresh keeps the last good data on screen. Every widget route returns `Result<T>` — either the payload with `available: true`, or `{ available: false, reason, hint }`. Routes return 200 even when the upstream failed; the discriminant is how the UI decides what to render. Wrap source loads in `safely()` from `http.ts` rather than letting them reject.
-- **A `hint` must name the actual fix.** `hintFor()` in `sources/transmission.ts` is the pattern: a rejected credential and an unreachable host need different advice, and a generic hint sends people looking in the wrong place.
-- **`web/src/styles/nocturne.css` is a vendored design system** from the issue #48 handoff. Take colors, spacing, radii and shadows from its `var(--*)` tokens rather than hard-coding values. Inter and Phosphor icons are self-hosted on purpose — a self-hosted media stack may have no outbound internet, so don't "optimize" them back to a CDN.
 - **Both new containers are named `autoplexx-*`** (`autoplexx-dashboard`, `autoplexx-socket-proxy`) rather than the bare `dashboard` / `docker-socket-proxy`, because those names are generic enough to collide with something a user already runs — and a `container_name` collision fails `docker compose up` outright.
 
 ## Architecture notes that aren't obvious from a glance
 
-**Network isolation matters.** Services are split across four bridge networks and one host-mode service. A service can only reach another if they share a network — adding a new service requires picking the right one (or declaring multiple):
+**Network isolation matters.** Services are split across four bridge networks and one host-mode service. A service can only reach another if they share a network — adding a new service requires picking the right one (or declaring multiple). `docker-compose.yml` shows which services are on which network.
 
-- `monitoring_network` — tautulli, grafana, telegraf, watchtower, portainer, prometheus, cadvisor, node-exporter, dashboard, docker-socket-proxy
-- `media_network` — seerr, radarr, sonarr, prowlarr, bazarr, flaresolverr, maintainerr, checkrr, dashboard
-- `download_network` — transmission, watchlistarr, cleanarr, requestrr, decluttarr, radarr, sonarr, dashboard
-- `tracearr-network` — tracearr, timescale (PostgreSQL), redis
-- **host network** — plex (required for proper streaming/discovery), or the optional
-  jellyfin that replaces it; exactly one of the two is uncommented at a time
+The host-mode service is plex (required for proper streaming/discovery), or the optional jellyfin that replaces it; exactly one of the two is uncommented at a time.
 
 `dashboard` is on all three service networks because it aggregates from all of them. It reaches Plex — which is on the host network — via `host.docker.internal`, hence its `extra_hosts` entry.
 
@@ -97,43 +77,11 @@ on bridge networks, so compose can neither link nor meaningfully order them. The
 reasoning applies to any future optional service: an optional service must have no
 dependents.
 
-**`launchUrl()` in `web/src/types.ts` is the single place that decides whether a service
-link is drawn.** All four link sites (`Launcher`, `Sidebar`, `CommandSearch`, `Header`'s
-Request button) go through it; don't reintroduce a bare `serviceUrl(service.port)` at a
-call site. It suppresses a link in exactly two cases — no UI port, or an `optional`
-service that is `absent` — and the narrowness is deliberate:
-
-- Only services flagged `optional: true` in `services.ts` (today: `plex` and `jellyfin`,
-  the two halves of the swap) lose their link when absent. **Don't flag a service compose
-  always defines.** A catalog entry also goes `absent` when its container is merely
-  *renamed*, and silently dropping a link that still works hides the mismatch instead of
-  surfacing it. Verified against a real host running `plexms`/`transmission-vpn`.
-- `absent` only counts when it was actually observed. `isMissing()` is the single
-  predicate for that question, and the `stateKnown` prop that feeds it comes from the
-  report's **`statesKnown`, not `reachable`** — the two differ and the difference is the
-  whole point. A blip after a successful poll keeps the real states and only marks them
-  stale (`reachable: false`, `statesKnown: true`); only the cold path, where nothing was
-  ever observed, reports `statesKnown: false`. Keying off `reachable` made every hiccup
-  briefly re-link every absent optional service.
-- `down` still yields a URL: the container exists and the user may be about to start it.
-- **A caller that needs "is this service really missing" must call `isMissing()`, not
-  infer it from a null `launchUrl()`.** Those are different questions: `launchUrl` returns
-  a URL for an absent *non*-optional service by design. `Header`'s Request button
-  conflated them once already and rendered a live link to an uninstalled Seerr.
-
-**The web workspace has tests** (`npm test --workspace=web`, `node --test` like the
-server). Pure logic belongs outside `.tsx` files so it stays testable — `search.ts` was
-split out of `CommandSearch.tsx` because anything importing the component tree reaches
-`import.meta.glob` in `ServiceIcon`, which plain `node --test` cannot evaluate.
-
 ## Kometa (plex-meta-manager) layout
 
 The mounted config directory is `plex-meta-manager/config/`. Its structure is referenced explicitly by `config.yml`:
 
 - `config.yml` — top-level Kometa config (Plex/TMDb/Tautulli/Trakt/OMDb/MDBList credentials via `${PMM_*}` env vars; library mappings for `Movies` and `TV Shows`)
-- `Movies/Movies.yml`, `Movies/Overlays.yml` — collection and overlay definitions for the Movies library (Movies.yml is ~1200 lines)
-- `TV Shows/TV Shows.yml`, `TV Shows/Overlays.yml` — same for TV
-- `Playlists.yml` — top-level playlist definitions
 
 `config.yml` loads both the named files *and* `folder: config/Movies/` / `config/TV Shows/`, so any new `.yml` dropped in those folders is auto-picked-up. Note the literal space in the `TV Shows` path — quote it in shell commands.
 
