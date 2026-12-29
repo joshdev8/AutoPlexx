@@ -58,9 +58,11 @@ interface Props {
   /** The same list the header's bell shows. */
   attention: AttentionProps;
   metrics: Polled<Result<Metrics>>;
+  /** Outlives this view, so switching away and back during an outage keeps the drives. */
+  lastMetrics: Metrics | null;
 }
 
-export function CommandCenter({ attention, metrics }: Props) {
+export function CommandCenter({ attention, metrics, lastMetrics }: Props) {
   const streams = usePolled<Result<{ streams: Stream[]; count: number; bandwidth: string; transcodes: number }>>(
     '/api/streams',
     10_000,
@@ -145,7 +147,12 @@ export function CommandCenter({ attention, metrics }: Props) {
       </Panel>
 
       <Panel title="Drives" span={6} icon={<HardDrives size={18} color="var(--color-accent)" />}>
-        <PanelBody data={metrics.data} loading={metrics.loading} error={metrics.error}>
+        <PanelBody
+          data={metrics.data}
+          loading={metrics.loading}
+          error={metrics.error}
+          fallback={lastMetrics}
+        >
           {(value) =>
             value.drives.length === 0 ? (
               <span className="text-muted" style={{ fontSize: 13 }}>

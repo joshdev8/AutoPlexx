@@ -83,7 +83,8 @@ function identity({ sample, size, avail }: Mount): string {
   // Separate mergerfs pools can share a device name, and separate exports of one
   // remote disk have different ones; matching capacity is what tells them apart.
   if (POOLS.has(fstype)) return `${instance} ${device} ${size} ${avail}`;
-  if (NETWORK.has(fstype)) {
+  // Empty disks of one size match by coincidence, so those stay separate.
+  if (NETWORK.has(fstype) && avail < size * 0.99) {
     const server = device.startsWith('//') ? device.split('/')[2] : device.split(':')[0];
     return `${instance} ${server} ${size} ${avail}`;
   }
@@ -98,7 +99,14 @@ export function toDrives(samples: FsSample[]): DriveUsage[] {
   const manyHosts = new Set(mounts.map(({ sample }) => sample.instance)).size > 1;
 
   const found = new Map<string, { sample: FsSample; used: number; free: number }>();
+  const datasets = new Set<string>();
   for (const mount of mounts) {
+    if (mount.sample.fstype === 'zfs') {
+      // The same dataset at a second path adds nothing to its pool.
+      const dataset = `${mount.sample.instance} ${mount.sample.device}`;
+      if (datasets.has(dataset)) continue;
+      datasets.add(dataset);
+    }
     const key = identity(mount);
     const existing = found.get(key);
     const used = mount.size - mount.avail;

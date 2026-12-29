@@ -166,3 +166,20 @@ test('when node-exporter stops reporting, the last known drives are kept and mar
 test('drives that were never reported are stale, not an empty success', () => {
   assert.deepEqual(createDriveReader()([]), { drives: [], stale: true });
 });
+
+test('two empty remote disks of the same size are not mistaken for one', () => {
+  const drives = toDrives([
+    ...fs('nas:/disk-a', '/mnt/a', 'nfs4', 100, 100),
+    ...fs('nas:/disk-b', '/mnt/b', 'nfs4', 100, 100),
+  ]);
+  assert.equal(drives.length, 2);
+});
+
+test('a ZFS dataset mounted twice is counted once', () => {
+  const [tank] = toDrives([
+    ...fs('tank/media', '/media', 'zfs', 100, 15),
+    ...fs('tank/media', '/bind/media', 'zfs', 100, 15),
+  ]);
+  assert.equal(tank?.used, 85);
+  assert.equal(tank?.level, 'warning');
+});
