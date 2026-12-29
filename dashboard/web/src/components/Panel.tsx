@@ -132,6 +132,7 @@ export function PanelBody<T extends object>({
   loading,
   error,
   empty,
+  fallback,
   children,
 }: {
   data: Result<T> | null;
@@ -144,9 +145,11 @@ export function PanelBody<T extends object>({
   error?: string | null;
   /** Shown when the upstream is fine but has nothing to report. */
   empty?: string;
+  /** Last good payload kept by a parent, for panels that unmount between views. */
+  fallback?: T | null;
   children: (value: T) => ReactNode;
 }) {
-  const lastAvailable = useLastAvailable(data);
+  const lastAvailable = useLastAvailable(data) ?? fallback;
 
   const render = (value: T) => {
     const rendered = children(value);

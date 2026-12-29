@@ -195,6 +195,7 @@ export function App() {
             <CommandCenter
               attention={attentionProps}
               metrics={metrics}
+              lastMetrics={lastMetrics}
             />
           )}
           {view === 'launcher' &&
