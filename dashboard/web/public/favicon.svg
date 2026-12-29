@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- The sidebar's "A" mark. Drawn as a path because a favicon can't load the app's fonts. -->
+  <rect width="32" height="32" rx="7" fill="#423a6a"/>
+  <path d="M9 23.5 16 8.5l7 15M11.6 18.4h8.8" fill="none" stroke="#f5f4ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
